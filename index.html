@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FixDesk: repair job tracker</title>
+<style>
+:root{--bg:#eef2f1;--card:#fff;--ink:#132a2b;--soft:#587071;--brand:#0b6e69;--on:#fff;--edge:#d3dedd}
+@media(prefers-color-scheme:dark){:root{--bg:#0e1b1c;--card:#172a2b;--ink:#e6f1f0;--soft:#9bb5b4;--brand:#5fd0c5;--on:#062220;--edge:#2b4445;color-scheme:dark}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,"Noto Sans Kannada",sans-serif}
+header,main{max-width:70rem;margin:auto;padding:1rem}
+header{display:flex;flex-wrap:wrap;gap:.6rem;align-items:center;justify-content:space-between}
+h1{margin:0;color:var(--brand)}
+button,input,select,.wa{font:inherit;border:1px solid var(--edge);border-radius:8px;padding:.6rem .8rem;background:var(--card);color:var(--ink)}
+button,.wa{cursor:pointer;text-decoration:none;display:inline-block}
+.main{background:var(--brand);color:var(--on);border-color:var(--brand);font-weight:600}
+#stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem}
+.stat,form,.job{background:var(--card);border:1px solid var(--edge);border-radius:12px;padding:.9rem}
+.stat b{display:block;font-size:1.8rem}
+form{display:grid;grid-template-columns:repeat(auto-fit,minmax(12rem,1fr));gap:.6rem;margin:1rem 0}
+#search{width:100%}
+#board{display:grid;grid-template-columns:repeat(auto-fit,minmax(15rem,1fr));gap:1rem;align-items:start}
+h2{font-size:1.1rem;border-bottom:4px solid var(--brand)}
+.job{margin-bottom:.6rem}
+.job p{margin:.2rem 0;color:var(--soft);overflow-wrap:anywhere}
+.row{display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.5rem}
+.row>*{font-size:.85rem;padding:.35rem .6rem}
+</style>
+</head>
+<body>
+<header>
+  <h1>FixDesk</h1>
+  <div>
+    <button id="sample">Add sample job</button>
+    <button id="backup">Download backup</button>
+  </div>
+</header>
+<main>
+  <section id="stats"></section>
+  <form id="form">
+    <input name="name" placeholder="Customer name" required aria-label="Customer name">
+    <input name="phone" placeholder="10-digit mobile" pattern="[0-9]{10}" required aria-label="Mobile number">
+    <input name="device" placeholder="Device, e.g. HP laptop" required aria-label="Device">
+    <input name="problem" placeholder="Problem" required aria-label="Problem">
+    <input name="cost" type="number" min="0" placeholder="Estimate ₹" aria-label="Estimate in rupees">
+    <button class="main">Add job</button>
+  </form>
+  <input id="search" placeholder="Search name, phone or device" aria-label="Search jobs">
+  <section id="board"></section>
+</main>
+<script>
+const STAGES = ["Received", "Repairing", "Ready", "Delivered"];
+const KEY = "fixdesk-jobs";
+let jobs = [];
+try { jobs = JSON.parse(localStorage.getItem(KEY)) || []; } catch {}
+
+const $ = id => document.getElementById(id);
+const el = (tag, text = "", cls = "") => Object.assign(document.createElement(tag), { textContent: text, className: cls });
+
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(jobs)); }
+  catch { alert("Could not save. Download a backup now."); }
+  render();
+}
+
+function card(job) {
+  const box = el("article", "", "job");
+  box.append(el("strong", job.name), el("p", `${job.device}: ${job.problem}`),
+    el("p", `₹${job.cost || 0}, received ${job.date}`));
+  const row = el("div", "", "row");
+  const stage = STAGES.indexOf(job.stage);
+  if (stage < 3) {
+    const next = el("button", "Move to " + STAGES[stage + 1], "main");
+    next.onclick = () => { job.stage = STAGES[stage + 1]; save(); };
+    row.append(next);
+  }
+  if (job.stage === "Ready") {
+    const wa = el("a", "WhatsApp customer", "wa");
+    const msg = `ನಮಸ್ಕಾರ ${job.name}, ನಿಮ್ಮ ${job.device} ಸಿದ್ಧವಾಗಿದೆ. Your device is ready. ₹${job.cost || 0}`;
+    wa.href = `https://wa.me/91${job.phone}?text=${encodeURIComponent(msg)}`;
+    wa.target = "_blank";
+    wa.rel = "noopener";
+    row.append(wa);
+  }
+  const remove = el("button", "Delete");
+  remove.onclick = () => {
+    if (confirm(`Delete the job for ${job.name}?`)) { jobs = jobs.filter(j => j !== job); save(); }
+  };
+  row.append(remove);
+  box.append(row);
+  return box;
+}
+
+function render() {
+  const sum = list => list.reduce((total, j) => total + Number(j.cost || 0), 0);
+  const stats = [
+    ["Open jobs", jobs.filter(j => j.stage !== "Delivered").length],
+    ["Ready for pickup", jobs.filter(j => j.stage === "Ready").length],
+    ["Delivered value", "₹" + sum(jobs.filter(j => j.stage === "Delivered"))]
+  ];
+  $("stats").replaceChildren(...stats.map(([label, value]) => {
+    const box = el("div", label, "stat");
+    box.prepend(el("b", value));
+    return box;
+  }));
+  const query = $("search").value.toLowerCase();
+  const found = jobs.filter(j => `${j.name} ${j.phone} ${j.device}`.toLowerCase().includes(query));
+  $("board").replaceChildren(...STAGES.map(stage => {
+    const column = el("div");
+    const list = found.filter(j => j.stage === stage);
+    column.append(el("h2", `${stage} (${list.length})`), ...list.map(card));
+    if (!list.length) column.append(el("p", "No jobs here."));
+    return column;
+  }));
+}
+
+function add(data) {
+  jobs.push({ ...data, stage: "Received", date: new Date().toLocaleDateString("en-IN") });
+  save();
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  add(Object.fromEntries(new FormData(e.target)));
+  e.target.reset();
+};
+$("search").oninput = render;
+$("sample").onclick = () => add({ name: "Sample customer", phone: "0000000000", device: "Dell laptop", problem: "Does not turn on", cost: 800 });
+$("backup").onclick = () => {
+  const link = el("a");
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(jobs, null, 2)], { type: "application/json" }));
+  link.download = "fixdesk-backup.json";
+  link.click();
+};
+render();
+</script>
+</body>
+</html>
